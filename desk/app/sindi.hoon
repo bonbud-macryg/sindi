@@ -15,6 +15,7 @@
 =*  state  -
 ::
 ^-  agent:gall
+=<
 %+  verb  |
 %-  agent:rss-sub
 |_  =bowl:gall
@@ -24,14 +25,19 @@
 ++  on-init
   ^-  (quip card _this)
   :_  this
-  :~  :*  %pass   /update/feeds
-          %agent  [our.bowl q.byk.bowl]
-          %watch  /rss-sub/feeds
-      ==
-      :*  %pass  /sindi/kickoff
-          %arvo  %b
-          %wait  (add ~m10 (m10-floor now.bowl))
-      ==
+  ;:  weld
+    (cache-recent-items now.bowl feeds)
+    (cache-icons bowl)
+    ^-  (list card)
+    :~  :*  %pass   /update/feeds
+            %agent  [our.bowl q.byk.bowl]
+            %watch  /rss-sub/feeds
+        ==
+        :*  %pass  /sindi/kickoff
+            %arvo  %b
+            %wait  (add ~m10 (m10-floor now.bowl))
+        ==
+    ==
   ==
 ::
 ++  on-watch  |=(=path `this)
@@ -42,7 +48,7 @@
   ^-  (quip card _this)
   =/  saved  !<(versioned-state old)
   ?-  -.saved
-    %0  [~ this(state saved)]
+    %0  [(cache-recent-items now.bowl feeds.saved) this(state saved)]
   ==
 ::
 ++  on-poke
@@ -84,18 +90,8 @@
         ?.  =(link.act link.item)
           item
         item(read .y)
-      :_  %=  this
-            feeds  updated-feeds
-          ==
-      :~  :*  %give  %fact  ~[/x/sindi/items]
-              :-  %sindi-items
-              !>  ^-  (list item:ui)
-              %+  scag  page-size
-              %-  sort-items
-              %+  filter-items
-                now.bowl
-              (list-all-items updated-feeds)
-      ==  ==
+      :_  this(feeds updated-feeds)
+      (cache-recent-items now.bowl updated-feeds)
     ==
   ==
 ::
@@ -137,14 +133,15 @@
     ::
     ::  .^(mime %gx /=sindi=/sindi/icon/mime)
       [%x %sindi %icon ~]
-    =/  svg=@t
-      .^  @t
-          %cx
-          %+  welp
-            /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/web/images
-          /[(icon-name now.bowl)]/svg
-      ==
-    ``[%mime !>([~['image' 'svg+xml'] [(met 3 svg) svg]])]
+    ``[%mime !>((icon-mime bowl (icon-name now.bowl)))]
+    ::
+    ::  .^(mime %gx /=sindi=/sindi/icon/3/mime)
+    ::  every step is in eyre's cache, so over http this is a fallback
+      [%x %sindi %icon step=@ ~]
+    =/  step  (slaw %ud step.pole)
+    ?~  step  [~ ~]
+    ?:  (gte u.step (lent icon-names))  [~ ~]
+    ``[%mime !>((icon-mime bowl (snag u.step icon-names)))]
     ==
 ::
 ++  on-agent
@@ -173,12 +170,16 @@
             ?.  (~(has by wex.bowl) [wire our.bowl q.byk.bowl])
               ~
             [%pass wire %agent [our.bowl q.byk.bowl] %leave ~]~
-          :_  this(feeds (~(del by feeds) link.upd))
-          %+  weld  leave
-          ^-  (list card)
-          :~  :*  %give  %fact  ~[/x/sindi/urls]
-                  feed-urls+!>(~(tap in ~(key by (~(del by feeds) link.upd))))
-              ==
+          =/  updated-feeds  (~(del by feeds) link.upd)
+          :_  this(feeds updated-feeds)
+          ;:  weld
+            leave
+            (cache-recent-items now.bowl updated-feeds)
+            ^-  (list card)
+            :~  :*  %give  %fact  ~[/x/sindi/urls]
+                    feed-urls+!>(~(tap in ~(key by updated-feeds)))
+                ==
+            ==
           ==
         ==
       ==
@@ -276,35 +277,72 @@
   ::
       [%sindi %ui-refresh ~]
     ?>  ?=([%behn %wake *] sign-arvo)
-    =/  new-items
-      %+  scag  page-size
-      %-  sort-items
-      %+  filter-items
-        now.bowl
-      (list-all-items feeds)
-    =/  icon-svg=@t
-      .^  @t
-          %cx
-          %+  welp
-            /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/web/images
-          /[(icon-name now.bowl)]/svg
-      ==
     :_  this
-    :~  :*  %give  %fact  ~[/x/sindi/items]
-            [%sindi-items !>(new-items)]
-        ==
-        :*  %pass  /sindi/ui-refresh
+    %+  weld  (cache-recent-items now.bowl feeds)
+    ^-  (list card)
+    :~  :*  %pass  /sindi/ui-refresh
             %arvo  %b
             %wait  (add ~m15 (m15-floor (add ~m1 now.bowl)))
         ==
+        ::  tells the ui the quarter hour turned; it picks the icon itself
         :*  %give  %fact  ~[/x/sindi/icon]
-            :-  %mime
-            !>  ^-  mime
-            :+    ~['image' 'svg+xml']
-                (met 3 icon-svg)
-            icon-svg
+            json+!>(`json`(numb:enjs:format (icon-step now.bowl)))
     ==  ==
   ==
 ++  on-leave  on-leave:def
 ++  on-fail   on-fail:def
+--
+::
+|%
+::
+::  the newest page of items, both as a fact for live subscribers
+::  and as an eyre cache entry for the url the ui scries first, so
+::  the runtime answers that request without waking this agent
+++  cache-recent-items
+  |=  [now=@da feeds=(map link:ui (set item:ui))]
+  ^-  (list card)
+  =/  items=(list item:ui)
+    %+  scag  page-size
+    %-  sort-items
+    (filter-items now (list-all-items feeds))
+  :~  [%give %fact ~[/x/sindi/items] %sindi-items !>(items)]
+      :*  %pass  /eyre/cache
+          %arvo  %e
+          %set-response  items-url
+          :-  ~
+          :+  &
+            %payload
+          :-  [200 ['content-type' 'application/json']~]
+          `(as-octs:mimes:html (en:json:html (items-json items)))
+      ==
+  ==
+::
+++  icon-mime
+  |=  [=bowl:gall name=@ta]
+  ^-  mime
+  =/  svg=@t
+    .^  @t  %cx
+        %+  welp
+          /(scot %p our.bowl)/[q.byk.bowl]/(scot %da now.bowl)/web/images
+        /[name]/svg
+    ==
+  [/image/'svg+xml' (as-octs:mimes:html svg)]
+::
+::  the icons never change, so put every step's icon in eyre's
+::  cache once at init and let the runtime serve them from then on
+++  cache-icons
+  |=  =bowl:gall
+  ^-  (list card)
+  %+  turn  (gulf 0 (dec (lent icon-names)))
+  |=  step=@ud
+  ^-  card
+  :*  %pass  /eyre/cache
+      %arvo  %e
+      %set-response  (icon-url step)
+      :-  ~
+      :+  &
+        %payload
+      :-  [200 ['content-type' 'image/svg+xml']~]
+      `q:(icon-mime bowl (snag step icon-names))
+  ==
 --

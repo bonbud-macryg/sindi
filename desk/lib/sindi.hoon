@@ -25,23 +25,56 @@
     candidate
   (add floor ~m25)
 ::
-++  icon-name
-  |=  now=@da
-  ^-  @ta
-  =/  d=date    (yore (m15-floor now))
-  =/  step=@ud  (add (mul (mod h.t.d 4) 4) (div m.t.d 15))
-  =/  icons=(list @ta)
+::
+::  one icon per quarter hour of a four-hour utc cycle; the ui
+::  computes the same step from its clock, see +iconUrl in app.js
+++  icon-names  ^-  (list @ta)
   :~  %ring22  %ring23  %ring24  %ring21
       %ring12  %ring13  %ring14
       %ring41  %ring42  %ring43
       %ring34  %ring31  %ring32
       %ring23  %ring24  %ring21
   ==
-  (snag step icons)
+::
+++  icon-step
+  |=  now=@da
+  ^-  @ud
+  =/  d=date  (yore (m15-floor now))
+  (add (mul (mod h.t.d 4) 4) (div m.t.d 15))
+::
+++  icon-name
+  |=  now=@da
+  ^-  @ta
+  (snag (icon-step now) icon-names)
+::
+++  icon-url
+  |=  step=@ud
+  ^-  @t
+  (crip "/~/scry/sindi/sindi/icon/{(a-co:co step)}.mime")
 ::
 ::
 ::  how many items a fact or default page carries
 ++  page-size  50
+::
+::  the url the ui first scries over http; the app keeps a fresh
+::  copy of it in eyre's cache so the runtime answers it directly
+++  items-url  ^-  @t
+  (crip "/~/scry/sindi/sindi/items/0/{(a-co:co page-size)}.json")
+::
+++  items-json
+  |=  items=(list item:ui)
+  ^-  json
+  :-  %a
+  %+  turn  items
+  |=  =item:ui
+  ^-  json
+  %-  pairs:enjs:format
+  :~  ['title' s+title.item]
+      ['source' s+src.item]
+      ['published' (sect:enjs:format time.item)]
+      ['url' s+link.item]
+      ['read' b+read.item]
+  ==
 ::
 ::  newest first
 ++  sort-items

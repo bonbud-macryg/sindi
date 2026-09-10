@@ -8,6 +8,22 @@ const icon = document.querySelector("#sindi-icon");
 const favicon = document.querySelector("#favicon");
 const state = { items: [], urls: [], exhausted: false };
 
+// mirrors +icon-step in /lib/sindi: one ring icon per quarter hour of
+// a four-hour utc cycle. the agent puts every step's icon in the
+// runtime cache at init, so these requests never reach the agent
+const iconUrl = () => {
+  const now = new Date();
+  const step = (now.getUTCHours() % 4) * 4 + Math.floor(now.getUTCMinutes() / 15);
+  return `/~/scry/sindi/sindi/icon/${step}.mime`;
+};
+const setIcon = () => {
+  const url = iconUrl();
+  if (icon.getAttribute("src") === url) return;
+  icon.src = url;
+  favicon.href = url;
+};
+setIcon();
+
 // how many items to fetch per page; matches page-size in /lib/sindi
 const PAGE_SIZE = 50;
 
@@ -259,9 +275,7 @@ async function start() {
       flushDelay = flushBase;
       if (iconStale) {
         iconStale = false;
-        const iconUrl = `/~/scry/sindi/sindi/icon.mime?${Date.now()}`;
-        icon.src = iconUrl;
-        favicon.href = iconUrl;
+        setIcon();
       }
       render();
     };
