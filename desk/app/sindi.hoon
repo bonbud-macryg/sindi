@@ -48,7 +48,10 @@
   ^-  (quip card _this)
   =/  saved  !<(versioned-state old)
   ?-  -.saved
-    %0  [(cache-recent-items now.bowl feeds.saved) this(state saved)]
+      %0
+    :_  this(state saved)
+    %+  weld  (cache-recent-items now.bowl feeds.saved)
+    (cache-feeds now.bowl feeds.saved)
   ==
 ::
 ++  on-poke
@@ -90,7 +93,16 @@
         ?.  =(link.act link.item)
           item
         item(read .y)
+      ::
+      ::  recache only the feeds that hold the item
+      =/  touched=(map link:ui (set item:ui))
+        %-  ~(rep by updated-feeds)
+        |=  [[src=link:ui src-items=(set item:ui)] acc=(map link:ui (set item:ui))]
+        ?:  =(src-items (~(got by feeds) src))
+          acc
+        (~(put by acc) src src-items)
       :_  this(feeds updated-feeds)
+      %+  weld  (cache-feeds now.bowl touched)
       (cache-recent-items now.bowl updated-feeds)
     ==
   ==
@@ -125,6 +137,17 @@
       %+  filter-items
         now.bowl
       (list-all-items feeds)
+    ::
+    ::  one feed's first page; the link is (scot %t url). eyre caches
+    ::  every feed's page, so over http this is a fallback
+    ::  .^(json %gx /=sindi=/sindi/feed/~~https~3a.~2f.~2f.example~.com/items/json)
+      [%x %sindi %feed link=@ %items ~]
+    =/  link  (slaw %t link.pole)
+    ?~  link  [~ ~]
+    :^  ~  ~  %sindi-items
+    !>  ^-  (list item:ui)
+    %+  first-page  now.bowl
+    ~(tap in (~(gut by feeds) u.link ~))
     ::
     ::  .^(json %gx /=sindi=/sindi/urls/json)
     ::  .^((list link:ui:sindi) %gx /=sindi=/sindi/urls/noun)
@@ -174,6 +197,12 @@
           :_  this(feeds updated-feeds)
           ;:  weld
             leave
+            :_  ~
+            :*  %pass  /eyre/cache
+                %arvo  %e
+                %set-response  (feed-items-url link.upd)
+                ~
+            ==
             (cache-recent-items now.bowl updated-feeds)
             ^-  (list card)
             :~  :*  %give  %fact  ~[/x/sindi/urls]
@@ -215,9 +244,8 @@
             (fall existing-items *(set item:ui))
           incoming-items
         ::
-        =/  updated-feeds=(map link:ui (set item:ui))
-          (~(put by feeds) src updated-items)
-        [~ this(feeds updated-feeds)]
+        :_  this(feeds (~(put by feeds) src updated-items))
+        (cache-feeds now.bowl (my [src updated-items]~))
       ::
           %atom-entry
         =/  src=link:ui     (slav %t link.pole)
@@ -236,9 +264,8 @@
             (fall existing-items *(set item:ui))
           incoming-items
         ::
-        =/  updated-feeds=(map link:ui (set item:ui))
-          (~(put by feeds) src updated-items)
-        [~ this(feeds updated-feeds)]
+        :_  this(feeds (~(put by feeds) src updated-items))
+        (cache-feeds now.bowl (my [src updated-items]~))
       ==
     ==
   ==
@@ -278,16 +305,19 @@
       [%sindi %ui-refresh ~]
     ?>  ?=([%behn %wake *] sign-arvo)
     :_  this
-    %+  weld  (cache-recent-items now.bowl feeds)
-    ^-  (list card)
-    :~  :*  %pass  /sindi/ui-refresh
-            %arvo  %b
-            %wait  (add ~m15 (m15-floor (add ~m1 now.bowl)))
-        ==
-        ::  tells the ui the quarter hour turned; it picks the icon itself
-        :*  %give  %fact  ~[/x/sindi/icon]
-            json+!>(`json`(numb:enjs:format (icon-step now.bowl)))
-    ==  ==
+    ;:  weld
+      (cache-recent-items now.bowl feeds)
+      (cache-feeds now.bowl feeds)
+      ^-  (list card)
+      :~  :*  %pass  /sindi/ui-refresh
+              %arvo  %b
+              %wait  (add ~m15 (m15-floor (add ~m1 now.bowl)))
+          ==
+          ::  tells the ui the quarter hour turned; it picks the icon itself
+          :*  %give  %fact  ~[/x/sindi/icon]
+              json+!>(`json`(numb:enjs:format (icon-step now.bowl)))
+      ==  ==
+    ==
   ==
 ++  on-leave  on-leave:def
 ++  on-fail   on-fail:def
@@ -301,20 +331,31 @@
 ++  cache-recent-items
   |=  [now=@da feeds=(map link:ui (set item:ui))]
   ^-  (list card)
-  =/  items=(list item:ui)
-    %+  scag  page-size
-    %-  sort-items
-    (filter-items now (list-all-items feeds))
+  =/  items=(list item:ui)  (first-page now (list-all-items feeds))
   :~  [%give %fact ~[/x/sindi/items] %sindi-items !>(items)]
-      :*  %pass  /eyre/cache
-          %arvo  %e
-          %set-response  items-url
-          :-  ~
-          :+  &
-            %payload
-          :-  [200 ['content-type' 'application/json']~]
-          `(as-octs:mimes:html (en:json:html (items-json items)))
-      ==
+      (cache-page items-url items)
+  ==
+::
+::  each feed's first page, cached for the ui's feed view
+++  cache-feeds
+  |=  [now=@da feeds=(map link:ui (set item:ui))]
+  ^-  (list card)
+  %+  turn  ~(tap by feeds)
+  |=  [src=link:ui src-items=(set item:ui)]
+  (cache-page (feed-items-url src) (first-page now ~(tap in src-items)))
+::
+::  put a page of items in eyre's cache as json at .url
+++  cache-page
+  |=  [url=@t items=(list item:ui)]
+  ^-  card
+  :*  %pass  /eyre/cache
+      %arvo  %e
+      %set-response  url
+      :-  ~
+      :+  &
+        %payload
+      :-  [200 ['content-type' 'application/json']~]
+      `(as-octs:mimes:html (en:json:html (items-json items)))
   ==
 ::
 ++  icon-mime

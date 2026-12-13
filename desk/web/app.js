@@ -6,7 +6,9 @@ const app = document.querySelector("#app");
 const nav = document.querySelector("#nav");
 const icon = document.querySelector("#sindi-icon");
 const favicon = document.querySelector("#favicon");
-const state = { items: [], urls: [], exhausted: false };
+// .feeds maps a feed url to its first page, which can hold items
+// older than anything in .items
+const state = { items: [], urls: [], feeds: new Map(), exhausted: false };
 
 // mirrors +icon-step in /lib/sindi: one ring icon per quarter hour of
 // a four-hour utc cycle. the agent puts every step's icon in the
@@ -36,6 +38,44 @@ const mergeItems = (incoming) => {
   for (const item of incoming) byUrl.set(item.url, item);
   state.items = [...byUrl.values()];
 };
+
+// mirrors (scot %t link) in hoon, the path segment the agent caches
+// each feed's first page under; see +feed-items-url in /lib/sindi
+const feedKnot = (link) => "~~" + [...link].map((char) => {
+  if (/[a-z0-9-]/.test(char)) return char;
+  if (char === " ") return ".";
+  if (char === ".") return "~.";
+  if (char === "~") return "~~";
+  return `~${char.codePointAt(0).toString(16)}.`;
+}).join("");
+
+// a feed's items: its cached first page plus whatever .items holds for
+// it, one per url, read if either copy says so
+const feedItems = (feed) => {
+  const byUrl = new Map((state.feeds.get(feed) ?? []).map((item) => [item.url, item]));
+  for (const item of state.items) {
+    if (item.source !== feed) continue;
+    const known = byUrl.get(item.url);
+    byUrl.set(item.url, known ? { ...item, read: item.read || known.read } : item);
+  }
+  return [...byUrl.values()];
+};
+
+// fetch a feed's first page; the runtime serves it from eyre's cache.
+// keep local read marks, since a mark-read poke can beat the cache
+async function loadFeed(feed) {
+  try {
+    const page = await api.scry({ app: "sindi", path: `/sindi/feed/${feedKnot(feed)}/items` });
+    const read = new Set((state.feeds.get(feed) ?? []).filter((item) => item.read).map((item) => item.url));
+    state.feeds.set(feed, page.map((item) => read.has(item.url) ? { ...item, read: true } : item));
+  } catch (error) {
+    console.error(error);
+    state.feeds.set(feed, state.feeds.get(feed) ?? []);
+  }
+  if (currentFeed() === feed) render();
+}
+
+const currentFeed = () => new URLSearchParams(window.location.search).get("feed");
 
 const mobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent));
@@ -109,7 +149,7 @@ async function poke(json) {
   }
 }
 
-function renderItems(items = state.items) {
+function renderItems(items = state.items, more = !state.exhausted) {
   if (!items.length) {
     const host = esc(window.location.hostname.replace(/^www\./, ""));
 
@@ -156,9 +196,9 @@ function renderItems(items = state.items) {
       <span>${esc(item.title)}</span></a>${mobile ? "<br>" : " "}<a class="source" href="${esc(origin)}" target="_blank"
       rel="noopener noreferrer" data-mark-read="${esc(item.url)}"><em>${esc(label)}</em></a></li>`;
   }).join("");
-  const more = state.exhausted ? "" : `<li><a id="load-more" class="item-link" href="#">
-    <span><strong>Load more${loadingMore ? "..." : ""}</strong></span></a></li>`;
-  app.innerHTML = `<article><ul id="news">${rows}${more}</ul></article>`;
+  const loader = more ? `<li><a id="load-more" class="item-link" href="#">
+    <span><strong>Load more${loadingMore ? "..." : ""}</strong></span></a></li>` : "";
+  app.innerHTML = `<article><ul id="news">${rows}${loader}</ul></article>`;
 }
 
 // feed urls in the order the feeds page lists them
@@ -179,9 +219,26 @@ function renderFeeds() {
 
 function render() {
   if (window.location.pathname.replace(/\/$/, "") === "/apps/sindi/feeds") return renderFeeds();
-  const feed = new URLSearchParams(window.location.search).get("feed");
-  if (feed) return renderItems(state.items.filter((item) => item.source === feed));
-  renderItems();
+  const feed = currentFeed();
+  if (!feed) return renderItems();
+  const items = feedItems(feed);
+  // until the first page arrives, show nothing rather than the tutorial
+  if (!items.length && !state.feeds.has(feed)) {
+    app.innerHTML = "";
+    return;
+  }
+  if (!items.length) return renderEmptyFeed(feed);
+  renderItems(items, false);
+}
+
+// a feed with nothing to show yet gets its own short note
+function renderEmptyFeed(feed) {
+  const label = esc(sourceLabels(state.urls).get(feed) ?? hostname(feed));
+  app.innerHTML = `<article><ul id="news" class="empty">
+    <li><span>This feed has no headlines yet</span> <em>${label}</em></li>
+    <li><span>Sindi checks it every fifteen minutes</span> <em>${label}</em></li>
+    <li><span>Click the <img class="inline-icon" src="${esc(icon.getAttribute("src"))}" alt=""> icon to see all headlines</span> <em>${label}</em></li>
+  </ul></article>`;
 }
 
 nav.addEventListener("click", (event) => {
@@ -194,11 +251,18 @@ nav.addEventListener("click", (event) => {
   if (target.pathname + target.search !== window.location.pathname + window.location.search) {
     history.pushState({}, "", target.pathname + target.search);
   }
-  render();
+  navigate();
   window.scrollTo({ top: 0, behavior: "auto" });
 });
 
-window.addEventListener("popstate", render);
+// render the page, then refresh the feed's first page if it shows one
+function navigate() {
+  render();
+  const feed = currentFeed();
+  if (feed) loadFeed(feed);
+}
+
+window.addEventListener("popstate", navigate);
 
 app.addEventListener("submit", async (event) => {
   if (event.target.id !== "add-feed-form") return;
@@ -219,6 +283,7 @@ app.addEventListener("click", async (event) => {
     await poke({ "del-feed": { link } });
     state.urls = state.urls.filter((url) => url !== link);
     state.items = state.items.filter((item) => item.source !== link);
+    state.feeds.delete(link);
     render();
     return;
   }
@@ -227,7 +292,7 @@ app.addEventListener("click", async (event) => {
     event.preventDefault();
     const target = `/apps/sindi?feed=${encodeURIComponent(feed.dataset.feed)}`;
     if (target !== window.location.pathname + window.location.search) history.pushState({}, "", target);
-    render();
+    navigate();
     window.scrollTo({ top: 0, behavior: "auto" });
     return;
   }
@@ -250,11 +315,15 @@ app.addEventListener("click", async (event) => {
   if (read) {
     const link = read.dataset.markRead;
     const previousItems = state.items;
-    state.items = state.items.map((item) => item.url === link ? { ...item, read: true } : item);
-    renderItems();
+    const previousFeeds = state.feeds;
+    const mark = (items) => items.map((item) => item.url === link ? { ...item, read: true } : item);
+    state.items = mark(state.items);
+    state.feeds = new Map([...state.feeds].map(([feed, items]) => [feed, mark(items)]));
+    render();
     poke({ "mark-read": { link } }).catch(() => {
       state.items = previousItems;
-      renderItems();
+      state.feeds = previousFeeds;
+      render();
     });
   }
 });
@@ -309,7 +378,7 @@ async function start() {
       api.scry({ app: "sindi", path: "/sindi/urls" }),
     ]);
     state.exhausted = state.items.length < PAGE_SIZE;
-    render();
+    navigate();
 
     // coalesce update bursts (e.g. a pwa waking from the background)
     // into one flush: debounce with backoff, so every event within a
@@ -335,7 +404,16 @@ async function start() {
       }
       flushTimer = window.setTimeout(flush, flushDelay);
     };
-    subscribeLive("/x/sindi/items", (items) => { mergeItems(items); scheduleFlush(); });
+    // the agent recaches feed pages whenever it sends this fact, so
+    // drop ours and refetch the one on screen
+    subscribeLive("/x/sindi/items", (items) => {
+      mergeItems(items);
+      const feed = currentFeed();
+      const shown = state.feeds.get(feed);
+      state.feeds = new Map(shown ? [[feed, shown]] : []);
+      if (feed) loadFeed(feed);
+      scheduleFlush();
+    });
     subscribeLive("/x/sindi/urls", (urls) => { state.urls = urls; scheduleFlush(); });
     subscribeLive("/x/sindi/icon", () => { iconStale = true; scheduleFlush(); });
   } catch (error) {

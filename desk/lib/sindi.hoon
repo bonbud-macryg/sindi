@@ -61,6 +61,19 @@
 ++  items-url  ^-  @t
   (crip "/~/scry/sindi/sindi/items/0/{(a-co:co page-size)}.json")
 ::
+::  the url a feed's first page lives at in eyre's cache. the knot is
+::  (scot %t link), which feedKnot() in app.js rebuilds from the url
+++  feed-items-url
+  |=  =link:ui
+  ^-  @t
+  (crip "/~/scry/sindi/sindi/feed/{(trip (scot %t link))}/items.json")
+::
+::  the newest visible items, as many as fit on a page
+++  first-page
+  |=  [now=@da items=(list item:ui)]
+  ^-  (list item:ui)
+  (scag page-size (sort-items (filter-items now items)))
+::
 ++  items-json
   |=  items=(list item:ui)
   ^-  json
