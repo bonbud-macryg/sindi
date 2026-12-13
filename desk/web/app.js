@@ -21,6 +21,8 @@ const setIcon = () => {
   if (icon.getAttribute("src") === url) return;
   icon.src = url;
   favicon.href = url;
+  // the tutorial names the header icon inline; keep its copy in step
+  for (const copy of document.querySelectorAll(".inline-icon")) copy.src = url;
 };
 setIcon();
 
@@ -120,7 +122,7 @@ function renderItems(items = state.items) {
       <li><span>This is Sindi, an RSS headline aggregator</span> <em>${host}</em></li>
       <li><span>It refreshes every fifteen minutes, if at all</span> <em>${host}</em></li>
       <li><span>Click “Feeds” to add feeds</span> <em>${host}</em></li>
-      <li><span>Click the icon to see headlines</span> <em>${host}</em></li>
+      <li><span>Click the <img class="inline-icon" src="${esc(icon.getAttribute("src"))}" alt=""> icon to see headlines</span> <em>${host}</em></li>
       <li><span>Save it to your ${shelf} and check in later</span> <em>${host}</em></li>
     </ul></article>`;
     return;
