@@ -97,6 +97,9 @@ input {
 section {
   margin: 2rem;
 }
+#app {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+}
 #nav {
   position: fixed;
   z-index: 10;

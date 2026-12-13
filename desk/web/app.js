@@ -157,7 +157,7 @@ function renderItems(items = state.items) {
       rel="noopener noreferrer" data-mark-read="${esc(item.url)}"><em>${esc(label)}</em></a></li>`;
   }).join("");
   const more = state.exhausted ? "" : `<li><a id="load-more" class="item-link" href="#">
-    <span><strong>Load more</strong></span></a></li>`;
+    <span><strong>Load more${loadingMore ? "..." : ""}</strong></span></a></li>`;
   app.innerHTML = `<article><ul id="news">${rows}${more}</ul></article>`;
 }
 
@@ -273,10 +273,13 @@ async function copyText(text) {
   area.remove();
 }
 
+// renderItems() reads .loadingMore to show "Loading..." while a page loads
 let loadingMore = false;
 async function loadMore() {
   if (loadingMore || state.exhausted) return;
   loadingMore = true;
+  const label = document.querySelector("#load-more strong");
+  if (label) label.textContent = "Loading...";
   try {
     const page = await api.scry({
       app: "sindi",
@@ -289,6 +292,8 @@ async function loadMore() {
     console.error(error);
   } finally {
     loadingMore = false;
+    const label = document.querySelector("#load-more strong");
+    if (label) label.textContent = "Load more";
   }
 }
 
