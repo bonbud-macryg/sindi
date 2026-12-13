@@ -159,14 +159,20 @@ function renderItems(items = state.items) {
   app.innerHTML = `<article><ul id="news">${rows}${more}</ul></article>`;
 }
 
+// feed urls in the order the feeds page lists them
+function sortedUrls() {
+  return [...state.urls]
+    .sort((a, b) => displayUrl(a).localeCompare(displayUrl(b), undefined, { sensitivity: "base" }));
+}
+
 function renderFeeds() {
-  const feeds = [...state.urls]
-    .sort((a, b) => displayUrl(a).localeCompare(displayUrl(b), undefined, { sensitivity: "base" }))
-    .map((url) => `<li><a data-feed="${esc(url)}" href="/apps/sindi?feed=${encodeURIComponent(url)}"><span>${esc(displayUrl(url))}</span></a>
+  const urls = sortedUrls();
+  const feeds = urls.map((url) => `<li><a data-feed="${esc(url)}" href="/apps/sindi?feed=${encodeURIComponent(url)}"><span>${esc(displayUrl(url))}</span></a>
     <button class="remove" type="button" data-remove="${esc(url)}"> remove</button></li>`).join("");
+  const exp = urls.length ? `<li><a id="export-links" href="#"><span><strong>Export links</strong></span></a></li>` : "";
   app.innerHTML = `<div><section id="add-feed"><form id="add-feed-form">
     <button type="submit">Add </button><input name="urls" type="text" placeholder="links" autocomplete="url">
-    </form></section><section id="feeds-section"><ul id="feeds">${feeds}</ul></section></div>`;
+    </form></section><section id="feeds-section"><ul id="feeds">${feeds}${exp}</ul></section></div>`;
 }
 
 function render() {
@@ -229,6 +235,15 @@ app.addEventListener("click", async (event) => {
     loadMore();
     return;
   }
+  const exportLinks = event.target.closest("#export-links");
+  if (exportLinks) {
+    event.preventDefault();
+    await copyText(sortedUrls().join("\n"));
+    const label = exportLinks.querySelector("strong");
+    label.textContent = "Copied links";
+    setTimeout(() => { label.textContent = "Export links"; }, 1000);
+    return;
+  }
   const read = event.target.closest("[data-mark-read]");
   if (read) {
     const link = read.dataset.markRead;
@@ -241,6 +256,20 @@ app.addEventListener("click", async (event) => {
     });
   }
 });
+
+// the clipboard api needs a secure context; ships served over plain http
+// fall back to a hidden textarea
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.append(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
+}
 
 let loadingMore = false;
 async function loadMore() {
