@@ -46,6 +46,7 @@ Behn timers drive refresh on a quarter-hour grid. Sindi pokes rss-sub with `%ref
 Sindi pushes responses into Eyre's runtime cache (`%set-response`) so the runtime serves common HTTP scries without waking the agent:
 
 - `+cache-recent-items` caches the first page, `/~/scry/sindi/sindi/items/0/50.json`. Call it after every state change the UI should see.
+- `+cache-feeds` caches each feed's first page, `/~/scry/sindi/sindi/feed/<knot>/items.json`, where the knot is `(scot %t url)`. Call it for a feed whenever its items change. `feedKnot()` in `app.js` rebuilds the same knot and must stay in step with Hoon's `+wood`.
 - `+cache-icons` caches all 16 ring icons, `/~/scry/sindi/sindi/icon/<step>.mime`, once at init.
 
 ### UI
