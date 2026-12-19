@@ -180,6 +180,14 @@ section {
 #news .item-link:visited {
   color: var(--visited);
 }
+/* keep a source whole, so it wraps onto the next line in one piece */
+#news .source {
+  display: inline-block;
+}
+#news .source small {
+  font-size: 1rem;
+  line-height: 1;
+}
 #news.empty em {
   color: var(--visited);
 }
@@ -207,7 +215,6 @@ section {
 }
 .error {
   margin: 2rem;
-  color: var(--secondary);
 }
 .inline-icon {
   height: 1em;

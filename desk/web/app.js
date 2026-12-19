@@ -128,7 +128,7 @@ const sourceLabels = (urls) => {
 };
 
 // aggregator feeds whose items link offsite; label these items by the
-// item's own hostname, then "via" and the aggregator's name. items that
+// item's own hostname, then a bullet and the aggregator's name. items that
 // link back to the aggregator itself get the usual source label
 const aggregators = new Map([
   ["https://news.ycombinator.com", "Hacker News"],
@@ -189,12 +189,12 @@ function renderItems(items = state.items, more = !state.exhausted) {
     const offsite = aggregator && hostname(item.url) !== hostname(item.source);
     const origin = offsite ? sourceUrl(item.url) : sourceUrl(item.source);
     const label = offsite
-      ? `${hostname(item.url)} via ${aggregator.toLowerCase()}`
-      : labels.get(item.source) ?? hostname(item.source);
+      ? `${esc(hostname(item.url))} <small>•</small> ${esc(aggregator.toLowerCase())}`
+      : esc(labels.get(item.source) ?? hostname(item.source));
     return `<li>${heading}<a class="item-link${item.read ? " read" : ""}" href="${esc(item.url)}"
       target="_blank" rel="noopener noreferrer" data-mark-read="${esc(item.url)}">
       <span>${esc(item.title)}</span></a>${mobile ? "<br>" : " "}<a class="source" href="${esc(origin)}" target="_blank"
-      rel="noopener noreferrer" data-mark-read="${esc(item.url)}"><em>${esc(label)}</em></a></li>`;
+      rel="noopener noreferrer" data-mark-read="${esc(item.url)}"><em>${label}</em></a></li>`;
   }).join("");
   const loader = more ? `<li><a id="load-more" class="item-link" href="#">
     <span><strong>Load more${loadingMore ? "..." : ""}</strong></span></a></li>` : "";
