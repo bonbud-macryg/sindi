@@ -52,6 +52,13 @@ body {
   line-height: 1.4;
   scrollbar-width: none;
 }
+/* the bold face is its own family; normal weight stops browsers faking bold */
+h2,
+h3,
+strong {
+  font-family: var(--bold);
+  font-weight: normal;
+}
 h2 {
   font-size: 2.2rem;
 }
@@ -159,8 +166,6 @@ section {
   margin-top: calc(var(--line) + var(--gap));
   margin-bottom: var(--gap);
   line-height: var(--line);
-  font-family: var(--font);
-  font-weight: bold;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
