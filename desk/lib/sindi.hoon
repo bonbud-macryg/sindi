@@ -89,12 +89,15 @@
       ['read' b+read.item]
   ==
 ::
-::  newest first
+::  newest first; ties sort by url, so pages never skip or repeat an item
 ++  sort-items
   |=  items=(list item:ui)
   ^-  (list item:ui)
   %+  sort  items
-  |=([a=item:ui b=item:ui] (gth time.a time.b))
+  |=  [a=item:ui b=item:ui]
+  ?:  =(time.a time.b)
+    (aor link.a link.b)
+  (gth time.a time.b)
 ::
 ++  filter-items
   |=  [now=@da items=(list item:ui)]

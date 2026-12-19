@@ -6,9 +6,10 @@ const app = document.querySelector("#app");
 const nav = document.querySelector("#nav");
 const icon = document.querySelector("#sindi-icon");
 const favicon = document.querySelector("#favicon");
-// .feeds maps a feed url to its first page, which can hold items
-// older than anything in .items
-const state = { items: [], urls: [], feeds: new Map(), exhausted: false };
+// .feeds maps a feed url to the pages loaded for it, which can hold
+// items older than anything in .items. .exhaustedFeeds holds the feeds
+// with no more pages to load
+const state = { items: [], urls: [], feeds: new Map(), exhausted: false, exhaustedFeeds: new Set() };
 
 // mirrors +icon-step in /lib/sindi: one ring icon per quarter hour of
 // a four-hour utc cycle. the agent puts every step's icon in the
@@ -31,6 +32,9 @@ setIcon();
 // how many items to fetch per page; matches page-size in /lib/sindi
 const PAGE_SIZE = 50;
 
+// mirrors (scot %ud number) in hoon, which puts a dot between thousands
+const udKnot = (number) => String(number).replace(/\B(?=(\d{3})+$)/g, ".");
+
 // facts and pages can overlap; keep one item per url,
 // letting the incoming copy win (fresher title / read state)
 const mergeItems = (incoming) => {
@@ -49,7 +53,7 @@ const feedKnot = (link) => "~~" + [...link].map((char) => {
   return `~${char.codePointAt(0).toString(16)}.`;
 }).join("");
 
-// a feed's items: its cached first page plus whatever .items holds for
+// a feed's items: the pages loaded for it plus whatever .items holds for
 // it, one per url, read if either copy says so
 const feedItems = (feed) => {
   const byUrl = new Map((state.feeds.get(feed) ?? []).map((item) => [item.url, item]));
@@ -61,13 +65,29 @@ const feedItems = (feed) => {
   return [...byUrl.values()];
 };
 
-// fetch a feed's first page; the runtime serves it from eyre's cache.
-// keep local read marks, since a mark-read poke can beat the cache
+// add a page to a feed's loaded items, one per url. keep local read
+// marks, since a mark-read poke can beat the cache
+const mergeFeedPage = (feed, page) => {
+  const byUrl = new Map((state.feeds.get(feed) ?? []).map((item) => [item.url, item]));
+  for (const item of page) {
+    byUrl.set(item.url, { ...item, read: item.read || Boolean(byUrl.get(item.url)?.read) });
+  }
+  state.feeds.set(feed, [...byUrl.values()]);
+};
+
+// fetch a feed's first page; the runtime serves it from eyre's cache
 async function loadFeed(feed) {
   try {
     const page = await api.scry({ app: "sindi", path: `/sindi/feed/${feedKnot(feed)}/items` });
-    const read = new Set((state.feeds.get(feed) ?? []).filter((item) => item.read).map((item) => item.url));
-    state.feeds.set(feed, page.map((item) => read.has(item.url) ? { ...item, read: true } : item));
+    // a page that shares nothing with the loaded items leaves a gap
+    // between them, so start over from the new page
+    const urls = new Set(page.map((item) => item.url));
+    if (!(state.feeds.get(feed) ?? []).some((item) => urls.has(item.url))) {
+      state.feeds.delete(feed);
+      state.exhaustedFeeds.delete(feed);
+    }
+    mergeFeedPage(feed, page);
+    if (page.length < PAGE_SIZE) state.exhaustedFeeds.add(feed);
   } catch (error) {
     console.error(error);
     state.feeds.set(feed, state.feeds.get(feed) ?? []);
@@ -228,7 +248,7 @@ function render() {
     return;
   }
   if (!items.length) return renderEmptyFeed(feed);
-  renderItems(items, false);
+  renderItems(items, state.feeds.has(feed) && !state.exhaustedFeeds.has(feed));
 }
 
 // a feed with nothing to show yet gets its own short note
@@ -284,6 +304,7 @@ app.addEventListener("click", async (event) => {
     state.urls = state.urls.filter((url) => url !== link);
     state.items = state.items.filter((item) => item.source !== link);
     state.feeds.delete(link);
+    state.exhaustedFeeds.delete(link);
     render();
     return;
   }
@@ -344,18 +365,28 @@ async function copyText(text) {
 
 // renderItems() reads .loadingMore to show "Loading..." while a page loads
 let loadingMore = false;
+
+// load the next page of the feed on screen, or of all headlines
 async function loadMore() {
-  if (loadingMore || state.exhausted) return;
+  const feed = currentFeed();
+  if (loadingMore || (feed ? state.exhaustedFeeds.has(feed) : state.exhausted)) return;
   loadingMore = true;
   const label = document.querySelector("#load-more strong");
   if (label) label.textContent = "Loading...";
   try {
+    const offset = udKnot(feed ? feedItems(feed).length : state.items.length);
     const page = await api.scry({
       app: "sindi",
-      path: `/sindi/items/${state.items.length}/${PAGE_SIZE}`,
+      path: `/sindi${feed ? `/feed/${feedKnot(feed)}` : ""}/items/${offset}/${PAGE_SIZE}`,
     });
-    if (page.length < PAGE_SIZE) state.exhausted = true;
-    mergeItems(page);
+    if (!feed) {
+      if (page.length < PAGE_SIZE) state.exhausted = true;
+      mergeItems(page);
+    } else if (state.feeds.has(feed)) {
+      // a feed dropped while this page loaded starts over on its next visit
+      if (page.length < PAGE_SIZE) state.exhaustedFeeds.add(feed);
+      mergeFeedPage(feed, page);
+    }
     render();
   } catch (error) {
     console.error(error);

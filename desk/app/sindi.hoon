@@ -149,6 +149,19 @@
     %+  first-page  now.bowl
     ~(tap in (~(gut by feeds) u.link ~))
     ::
+    ::  one feed's later pages, for the ui's "load more"
+    ::  .^(json %gx /=sindi=/sindi/feed/~~https~3a.~2f.~2f.example~.com/items/50/50/json)
+      [%x %sindi %feed link=@ %items offset=@ count=@ ~]
+    =/  link  (slaw %t link.pole)
+    ?~  link  [~ ~]
+    :^  ~  ~  %sindi-items
+    !>  ^-  (list item:ui)
+    %+  scag  (slav %ud count.pole)
+    %+  slag  (slav %ud offset.pole)
+    %-  sort-items
+    %+  filter-items  now.bowl
+    ~(tap in (~(gut by feeds) u.link ~))
+    ::
     ::  .^(json %gx /=sindi=/sindi/urls/json)
     ::  .^((list link:ui:sindi) %gx /=sindi=/sindi/urls/noun)
       [%x %sindi %urls ~]
