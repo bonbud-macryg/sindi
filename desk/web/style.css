@@ -118,9 +118,12 @@ section {
   align-items: center;
   gap: 1rem;
   padding: 0 1rem 10px calc(1rem + 10px);
+  --nav-background: color-mix(in srgb, var(--background) 95%, transparent);
   background: linear-gradient(
     to bottom,
-    var(--background) calc(100% - 10px),
+    var(--background),
+    var(--nav-background) 10px,
+    var(--nav-background) calc(95% - 10px),
     transparent
   );
 }
