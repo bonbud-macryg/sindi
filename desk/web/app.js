@@ -154,6 +154,31 @@ const aggregators = new Map([
   ["https://news.ycombinator.com", "Hacker News"],
 ]);
 
+// offsite items that show part of their path after the hostname. each
+// site lists patterns for an item's pathname; the first to match adds
+// its capture groups to the label as path segments
+const xPaths = [
+  // a post, labelled by its author: /numonym/status/123 -> x.com/numonym
+  /^\/([^/]+)\/status\/\d+\/?$/,
+];
+
+const sitePaths = new Map([
+  ["x.com", xPaths],
+  ["twitter.com", xPaths],
+]);
+
+// the path an item's label shows after its hostname, or "" for none
+const sitePath = (url) => {
+  let target;
+  try { target = new URL(url); }
+  catch { return ""; }
+  for (const pattern of sitePaths.get(target.hostname.replace(/^www\./, "")) ?? []) {
+    const match = target.pathname.match(pattern);
+    if (match) return match.slice(1).map((segment) => `/${segment}`).join("");
+  }
+  return "";
+};
+
 const displayUrl = (url) => String(url).replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/$/, "");
 const sourceUrl = (url) => {
   try { const parsed = new URL(url); return `${parsed.protocol}//${parsed.hostname}`; }
@@ -207,9 +232,10 @@ function renderItems(items = state.items, more = !state.exhausted) {
     }
     const aggregator = aggregators.get(sourceUrl(item.source));
     const offsite = aggregator && hostname(item.url) !== hostname(item.source);
-    const origin = offsite ? sourceUrl(item.url) : sourceUrl(item.source);
+    const path = offsite ? sitePath(item.url) : "";
+    const origin = offsite ? sourceUrl(item.url) + path : sourceUrl(item.source);
     const label = offsite
-      ? `${esc(hostname(item.url))} <small>•</small> ${esc(aggregator.toLowerCase())}`
+      ? `${esc(hostname(item.url) + path)} <small>•</small> ${esc(aggregator.toLowerCase())}`
       : esc(labels.get(item.source) ?? hostname(item.source));
     return `<li>${heading}<a class="item-link${item.read ? " read" : ""}" href="${esc(item.url)}"
       target="_blank" rel="noopener noreferrer" data-mark-read="${esc(item.url)}">
