@@ -164,8 +164,12 @@ const xPaths = [
 
 const sitePaths = new Map([
   ["x.com", xPaths],
-  ["twitter.com", xPaths],
 ]);
+
+// twitter.com redirects to the same path on x.com; link there directly
+const twitterOrigin = /^https?:\/\/(?:(?:www|mobile)\.)?twitter\.com(?=[/?#]|$)/i;
+const isTwitterUrl = (url) => twitterOrigin.test(url);
+const normalizeTwitterUrl = (url) => url.replace(twitterOrigin, "https://x.com");
 
 // the path an item's label shows after its hostname, or "" for none
 const sitePath = (url) => {
@@ -232,12 +236,14 @@ function renderItems(items = state.items, more = !state.exhausted) {
     }
     const aggregator = aggregators.get(sourceUrl(item.source));
     const offsite = aggregator && hostname(item.url) !== hostname(item.source);
-    const path = offsite ? sitePath(item.url) : "";
-    const origin = offsite ? sourceUrl(item.url) + path : sourceUrl(item.source);
+    // for display and href only; mark-read needs the url the agent stores
+    const url = offsite && isTwitterUrl(item.url) ? normalizeTwitterUrl(item.url) : item.url;
+    const path = offsite ? sitePath(url) : "";
+    const origin = offsite ? sourceUrl(url) + path : sourceUrl(item.source);
     const label = offsite
-      ? `${esc(hostname(item.url) + path)} <small>•</small> ${esc(aggregator.toLowerCase())}`
+      ? `${esc(hostname(url) + path)} <small>•</small> ${esc(aggregator.toLowerCase())}`
       : esc(labels.get(item.source) ?? hostname(item.source));
-    return `<li>${heading}<a class="item-link${item.read ? " read" : ""}" href="${esc(item.url)}"
+    return `<li>${heading}<a class="item-link${item.read ? " read" : ""}" href="${esc(url)}"
       target="_blank" rel="noopener noreferrer" data-mark-read="${esc(item.url)}">
       <span>${esc(item.title)}</span></a>${mobile ? "<br>" : " "}<a class="source" href="${esc(origin)}" target="_blank"
       rel="noopener noreferrer" data-mark-read="${esc(item.url)}"><em>${label}</em></a></li>`;
