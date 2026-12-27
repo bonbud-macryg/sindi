@@ -107,8 +107,9 @@ const DeskStep = struct {
     action: Action,
     install_path: []const u8,
     copy_target: ?[]const u8,
+    sudo: bool,
 
-    fn create(b: *std.Build, name: []const u8, action: Action, copy_target: ?[]const u8) *DeskStep {
+    fn create(b: *std.Build, name: []const u8, action: Action, copy_target: ?[]const u8, sudo: bool) *DeskStep {
         const self = b.allocator.create(DeskStep) catch @panic("OOM");
         self.* = .{
             .step = std.Build.Step.init(.{
@@ -120,6 +121,7 @@ const DeskStep = struct {
             .action = action,
             .install_path = b.install_path,
             .copy_target = copy_target,
+            .sudo = sudo,
         };
         return self;
     }
@@ -130,7 +132,7 @@ const DeskStep = struct {
         const allocator = step.owner.allocator;
 
         switch (self.action) {
-            .build => try buildDesk(step, allocator, self.install_path, self.copy_target),
+            .build => try buildDesk(step, allocator, self.install_path, self.copy_target, self.sudo),
             .clean => try clean(self.install_path),
             .clear => try clear(step),
         }
@@ -150,24 +152,25 @@ pub fn build(b: *std.Build) void {
     ) orelse default_optimize;
     _ = optimize;
 
-    const desk = b.option([]const u8, "desk", "After building, replace the desk at this path with install prefix contents");
+    const desk = b.option([]const u8, "desk", "After building, replace the desk at this local path or [user@]host:path with install prefix contents");
+    const sudo = b.option(bool, "sudo", "Write to a remote -Ddesk with passwordless sudo") orelse false;
 
-    const build_step = DeskStep.create(b, "build desk", .build, desk);
+    const build_step = DeskStep.create(b, "build desk", .build, desk, sudo);
     b.default_step.dependOn(&build_step.step);
 
     const named_build = b.step("build", "Build install prefix from /desk and dependencies");
     named_build.dependOn(&build_step.step);
 
-    const clean_step = DeskStep.create(b, "clean", .clean, null);
+    const clean_step = DeskStep.create(b, "clean", .clean, null, false);
     const named_clean = b.step("clean", "Remove install prefix");
     named_clean.dependOn(&clean_step.step);
 
-    const clear_step = DeskStep.create(b, "clear", .clear, null);
+    const clear_step = DeskStep.create(b, "clear", .clear, null, false);
     const named_clear = b.step("clear", "Remove install prefix and cached dependencies");
     named_clear.dependOn(&clear_step.step);
 }
 
-fn buildDesk(step: *std.Build.Step, allocator: std.mem.Allocator, install_path: []const u8, copy_target: ?[]const u8) !void {
+fn buildDesk(step: *std.Build.Step, allocator: std.mem.Allocator, install_path: []const u8, copy_target: ?[]const u8, sudo: bool) !void {
     try requireGitVersion(step);
 
     if (!pathExists("desk") and !pathExists("desk-dev")) {
@@ -197,6 +200,10 @@ fn buildDesk(step: *std.Build.Step, allocator: std.mem.Allocator, install_path: 
     std.debug.print("Built!\n", .{});
 
     if (copy_target) |target| {
+        if (parseRemoteTarget(target)) |remote| {
+            return copyInstallPrefixToRemote(allocator, step, install_path, remote, sudo);
+        }
+        if (sudo) return step.fail("-Dsudo only applies to a remote -Ddesk", .{});
         const target_path = try expandHomePath(allocator, step, target);
         try copyInstallPrefixToTarget(allocator, step, install_path, target_path);
     }
@@ -672,6 +679,95 @@ test "git version ordering" {
     try std.testing.expect((GitVersion{ .major = 2, .minor = 24, .patch = 9 }).order(minimum_git_version) == .lt);
     try std.testing.expect((GitVersion{ .major = 2, .minor = 25, .patch = 0 }).order(minimum_git_version) == .eq);
     try std.testing.expect((GitVersion{ .major = 2, .minor = 50, .patch = 1 }).order(minimum_git_version) == .gt);
+}
+
+test "remote targets are told apart from local paths" {
+    const colon = parseRemoteTarget("admin@ship:/root/pier/sindi").?;
+    try std.testing.expectEqualStrings("admin@ship", colon.host);
+    try std.testing.expectEqualStrings("/root/pier/sindi", colon.path);
+
+    const slash = parseRemoteTarget("admin@ship/root/pier/sindi").?;
+    try std.testing.expectEqualStrings("admin@ship", slash.host);
+    try std.testing.expectEqualStrings("/root/pier/sindi", slash.path);
+
+    const alias = parseRemoteTarget("ship:pier/sindi").?;
+    try std.testing.expectEqualStrings("ship", alias.host);
+    try std.testing.expectEqualStrings("pier/sindi", alias.path);
+
+    try std.testing.expect(parseRemoteTarget("/piers/a@b:c/sindi") == null);
+    try std.testing.expect(parseRemoteTarget("~/piers/zod/sindi") == null);
+    try std.testing.expect(parseRemoteTarget("../zod/sindi") == null);
+    try std.testing.expect(parseRemoteTarget("./a@b/sindi") == null);
+}
+
+test "remote paths needing shell quotes are rejected" {
+    try std.testing.expect(isPlainRemotePath("~/piers/bonbud-macryg/sindi"));
+    try std.testing.expect(!isPlainRemotePath(""));
+    try std.testing.expect(!isPlainRemotePath("-rf"));
+    try std.testing.expect(!isPlainRemotePath("/my pier/sindi"));
+    try std.testing.expect(!isPlainRemotePath("/pier;reboot"));
+}
+
+const RemoteTarget = struct {
+    host: []const u8, // ssh destination, e.g. user@host or an ssh config alias
+    path: []const u8, // absolute, or relative to the remote home directory
+};
+
+// accepts [user@]host:path and user@host/absolute/path; null means a local path
+fn parseRemoteTarget(target: []const u8) ?RemoteTarget {
+    const slash = std.mem.indexOfScalar(u8, target, '/') orelse target.len;
+    const head = target[0..slash];
+
+    if (std.mem.indexOfScalar(u8, head, ':')) |colon| {
+        return .{ .host = target[0..colon], .path = target[colon + 1 ..] };
+    }
+    if (slash < target.len and std.mem.indexOfScalar(u8, head, '@') != null) {
+        return .{ .host = head, .path = target[slash..] };
+    }
+    return null;
+}
+
+// the remote shell parses this path, so allow only characters it leaves alone
+fn isPlainRemotePath(path: []const u8) bool {
+    if (path.len == 0 or path[0] == '-') return false;
+    for (path) |char| {
+        if (!std.ascii.isAlphanumeric(char) and std.mem.indexOfScalar(u8, "/._-~+@%,", char) == null) return false;
+    }
+    return true;
+}
+
+fn copyInstallPrefixToRemote(
+    allocator: std.mem.Allocator,
+    step: *std.Build.Step,
+    install_path: []const u8,
+    remote: RemoteTarget,
+    sudo: bool,
+) !void {
+    if (remote.host.len == 0 or remote.host[0] == '-') {
+        return step.fail("invalid remote host '{s}'", .{remote.host});
+    }
+    if (!isPlainRemotePath(remote.path)) {
+        return step.fail("invalid remote path '{s}': use only letters, digits, and /._-~+@%,", .{remote.path});
+    }
+
+    // rsync would create a missing directory, so catch a mistyped path here
+    std.debug.print("Checking {s}:{s}...\n", .{ remote.host, remote.path });
+    const test_command = try std.fmt.allocPrint(allocator, "{s}test -d {s}", .{ if (sudo) "sudo -n " else "", remote.path });
+    run(allocator, &.{ "ssh", remote.host, test_command }) catch {
+        return step.fail("cannot reach directory '{s}' on {s}; if it exists, check ssh access and permissions (see -Dsudo)", .{ remote.path, remote.host });
+    };
+
+    // trailing slashes make rsync copy the contents, not the directory itself
+    const source = try std.fmt.allocPrint(allocator, "{s}/", .{install_path});
+    const dest = try std.fmt.allocPrint(allocator, "{s}:{s}/", .{ remote.host, remote.path });
+    const rsync_path = if (sudo) "--rsync-path=sudo -n rsync" else "--rsync-path=rsync";
+
+    std.debug.print("Syncing install prefix to remote desk...\n", .{});
+    run(allocator, &.{ "rsync", "--recursive", "--checksum", "--delete", "--rsh=ssh", rsync_path, source, dest }) catch |err| {
+        return step.fail("failed to sync to {s}: {s}", .{ dest, @errorName(err) });
+    };
+
+    std.debug.print("Copied!\n", .{});
 }
 
 fn expandHomePath(allocator: std.mem.Allocator, step: *std.Build.Step, path: []const u8) ![]const u8 {
