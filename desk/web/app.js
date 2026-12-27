@@ -251,9 +251,10 @@ function renderItems(items = state.items, more = !state.exhausted) {
     const url = offsite && isTwitterUrl(item.url) ? normalizeTwitterUrl(item.url) : item.url;
     const path = offsite ? sitePath(url) : "";
     const origin = offsite ? sourceUrl(url) + path : sourceUrl(item.source);
+    // labels are all lowercase, paths included; hrefs keep their case
     const label = offsite
-      ? `${esc(hostname(url) + path)} <small>•</small> ${esc(aggregator.toLowerCase())}`
-      : esc(labels.get(item.source) ?? hostname(item.source));
+      ? `${esc((hostname(url) + path).toLowerCase())} <small>•</small> ${esc(aggregator.toLowerCase())}`
+      : esc((labels.get(item.source) ?? hostname(item.source)).toLowerCase());
     return `<li>${heading}<a class="item-link${item.read ? " read" : ""}" href="${esc(url)}"
       target="_blank" rel="noopener noreferrer" data-mark-read="${esc(item.url)}">
       <span>${esc(item.title)}</span></a>${mobile ? "<br>" : " "}<a class="source" href="${esc(origin)}" target="_blank"
@@ -296,7 +297,7 @@ function render() {
 
 // a feed with nothing to show yet gets its own short note
 function renderEmptyFeed(feed) {
-  const label = esc(sourceLabels(state.urls).get(feed) ?? hostname(feed));
+  const label = esc((sourceLabels(state.urls).get(feed) ?? hostname(feed)).toLowerCase());
   app.innerHTML = `<article><ul id="news" class="empty">
     <li><span>This feed has no headlines yet</span> <em>${label}</em></li>
     <li><span>Sindi checks it every fifteen minutes</span> <em>${label}</em></li>
