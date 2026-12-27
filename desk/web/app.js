@@ -97,6 +97,17 @@ async function loadFeed(feed) {
 
 const currentFeed = () => new URLSearchParams(window.location.search).get("feed");
 
+const onFeedsPage = () => window.location.pathname.replace(/\/$/, "") === "/apps/sindi/feeds";
+
+// mark the nav's "Feeds" link as current on the feeds page; style.css
+// colors it by this attribute
+const feedsLink = nav.querySelector('a[href="/apps/sindi/feeds"]');
+const setNav = () => {
+  if (onFeedsPage()) feedsLink.setAttribute("aria-current", "page");
+  else feedsLink.removeAttribute("aria-current");
+};
+setNav();
+
 const mobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.userAgent));
 
@@ -270,7 +281,7 @@ function renderFeeds() {
 }
 
 function render() {
-  if (window.location.pathname.replace(/\/$/, "") === "/apps/sindi/feeds") return renderFeeds();
+  if (onFeedsPage()) return renderFeeds();
   const feed = currentFeed();
   if (!feed) return renderItems();
   const items = feedItems(feed);
@@ -309,6 +320,7 @@ nav.addEventListener("click", (event) => {
 
 // render the page, then refresh the feed's first page if it shows one
 function navigate() {
+  setNav();
   render();
   const feed = currentFeed();
   if (feed) loadFeed(feed);

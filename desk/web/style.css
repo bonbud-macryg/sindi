@@ -133,7 +133,11 @@ section {
   height: 3rem;
 }
 #nav a {
+  color: var(--secondary);
   text-decoration: none;
+}
+#nav a[aria-current="page"] {
+  color: var(--text);
 }
 #nav button {
   display: block;
