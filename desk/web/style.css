@@ -13,7 +13,6 @@
 :root {
   --text: #212121;
   --secondary: #c2c0b3;
-  --visited: #757575;
   --background: #f9f5dc;
   --gap: 1.6rem;
   --line: 1.4rem;
@@ -101,6 +100,11 @@ input {
   max-width: 100%;
   color: var(--secondary);
 }
+/* firefox fades placeholders by default */
+input::placeholder {
+  color: var(--secondary);
+  opacity: 1;
+}
 section {
   margin: 2rem;
 }
@@ -185,12 +189,12 @@ section {
   text-decoration: none;
 }
 #news em {
-  color: var(--visited);
+  color: var(--secondary);
   font-style: normal;
 }
 #news .item-link.read,
 #news .item-link:visited {
-  color: var(--visited);
+  color: var(--secondary);
 }
 /* keep a source whole, so it wraps onto the next line in one piece */
 #news .source {
@@ -201,7 +205,7 @@ section {
   line-height: 1;
 }
 #news.empty em {
-  color: var(--visited);
+  color: var(--secondary);
 }
 #feeds {
   white-space: nowrap;
