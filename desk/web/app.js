@@ -173,8 +173,31 @@ const xPaths = [
   /^\/([^/]+)\/status\/\d+\/?$/,
 ];
 
+// first segments that github keeps for its own pages, so /topics/rust and
+// /marketplace/mcp aren't repos. drawn from github's sitemap and robots.txt
+// and the github-reserved-names package
+const githubPages = [
+  "about", "account", "advisories", "agents", "apps", "codespaces",
+  "collections", "contact", "copilot", "customer-stories", "dashboard",
+  "discussions", "education", "enterprise", "enterprises", "events",
+  "explore", "features", "gist", "git-guides", "issues", "join", "login",
+  "marketplace", "mcp", "mobile", "models", "new", "newsroom",
+  "notifications", "open-source", "organizations", "orgs", "partners",
+  "pricing", "projects", "pulls", "readme", "resources", "search",
+  "security", "sessions", "settings", "site", "social-impact", "solutions",
+  "spark", "sponsors", "stars", "team", "topics", "trending",
+  "trust-center", "user-attachments", "users", "why-github",
+];
+
+const githubPaths = [
+  // a repo: /urbit/urbit -> github.com/urbit/urbit. owners are up to 39
+  // letters, digits and hyphens; repo names also allow dots and underscores
+  new RegExp(`^/(?!(?:${githubPages.join("|")})/)([a-z\\d][a-z\\d-]{0,38})/([\\w.-]{1,100})/?$`, "i"),
+];
+
 const sitePaths = new Map([
   ["x.com", xPaths],
+  ["github.com", githubPaths],
 ]);
 
 // twitter.com redirects to the same path on x.com; link there directly
